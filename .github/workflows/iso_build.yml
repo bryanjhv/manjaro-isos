@@ -1,0 +1,71 @@
+name: iso_build
+on:
+  workflow_dispatch:
+    inputs:
+      edition:
+        type: choice
+        required: false
+        default: xfce
+        options:
+          - gnome
+          - kde
+          - xfce
+      branch:
+        type: choice
+        required: false
+        default: stable
+        options:
+          - stable
+          - testing
+          - unstable
+      scope:
+        type: choice
+        required: false
+        default: full
+        options:
+          - full
+          - minimal
+      version:
+        type: string
+        required: false
+      kernel:
+        type: string
+        required: false
+        default: linux70
+      code-name:
+        type: string
+        required: false
+      office-chooser:
+        type: boolean
+        required: false
+        default: true
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - id: time
+        run: |
+          now="$(date -Iseconds)"
+          echo "now=${now}" >> "${GITHUB_OUTPUT}"
+          echo "version=$(date -d "${now}" +"%y.%m")" >> "${GITHUB_OUTPUT}"
+          echo "tag=$(date -d "${now}" +"%Y%m%d%H%M")" >> "${GITHUB_OUTPUT}"
+      - id: image-build
+        uses: manjaro/manjaro-iso-action@main
+        with:
+          edition: ${{ inputs.edition }}
+          branch: ${{ inputs.branch }}
+          scope: ${{ inputs.scope }}
+          version: ${{ inputs.version || steps.time.outputs.version }}
+          kernel: ${{ inputs.kernel }}
+          code-name: ${{ inputs.code-name || 'Custom' }}
+          office-chooser: ${{ inputs.office-chooser }}
+          release-tag: ${{ steps.time.outputs.tag }}
+      - name: rollback
+        if: ${{ failure() || cancelled() }}
+        run: |
+          echo ${{ github.token }} | gh auth login --with-token
+          gh release delete ${{ steps.time.outputs.tag }} -y --repo ${{ github.repository }}
+          git push --delete origin ${{ steps.time.outputs.tag }}
